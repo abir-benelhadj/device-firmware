@@ -1,6 +1,7 @@
 #include <WebServer.h>
 #include "HttpManage.h"
 #include "../sleep/SleepManage.h"
+#include "../../sensors/luminosity/Luminosity.h"
 
 WebServer server(80);
 
@@ -68,6 +69,14 @@ void setupHttpServer() {
   server.on("/api/led/on", HTTP_POST, handleLedOn);
   server.on("/api/led/off", HTTP_POST, handleLedOff);
   server.on("/api/led/status", HTTP_GET, handleLedStatus);
+  
+  server.on("/api/luminosity", HTTP_GET, []() {
+    int value = readLuminosity();
+
+    String response = "{\"luminosity\":" + String(value) + "}";
+
+    server.send(200, "application/json", response);
+});
 
   server.begin();
 }

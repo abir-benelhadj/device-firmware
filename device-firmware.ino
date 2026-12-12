@@ -1,6 +1,7 @@
 #include <WiFi.h>
 #include "src/core/wifi/WifiManage.h"
 #include "src/core/http/HttpManage.h"
+#include "src/sensors/luminosity/Luminosity.h"
 #include "secrets.h"
 
 void setup() {
@@ -12,6 +13,7 @@ void setup() {
   Serial.print("Adresse IP : ");
   Serial.println(WiFi.softAPIP());
 
+  setupLuminosity();
   setupHttpServer();
 }
 
