@@ -1,6 +1,7 @@
 #include <WiFi.h>
 #include "src/core/wifi/WifiManage.h"
 #include "src/core/http/HttpManage.h"
+#include "src/core/coap/CoapManage.h"
 #include "src/sensors/luminosity/Luminosity.h"
 #include "secrets.h"
 
@@ -15,8 +16,10 @@ void setup() {
 
   setupLuminosity();
   setupHttpServer();
+  setupCoapServer();
 }
 
 void loop() {
   handleHttpClient();
+  handleCoapClient();
 }
