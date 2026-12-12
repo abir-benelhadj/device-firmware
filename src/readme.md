@@ -1,3 +1,148 @@
+# Projet IoT – ESP32-S3
+
+**Étudiants :** Eudes KOKPATA et Abir BEN EL HADJ
+**Formation :** Master 2 Informatique – Computer and Network Systems
+**Université :** Paris-Saclay
+**Année universitaire :** 2026-2027
+
+## Introduction
+
+L'objectif de ce projet est de mettre en place un objet connecté à l'aide d'un ESP32-S3, puis d'étudier différents protocoles de communication utilisés dans le domaine de l'IoT.
+
+Dans un premier temps, nous avons créé un réseau local et un serveur HTTP permettant de contrôler une LED. Nous avons ensuite intégré une intelligence artificielle générative et un serveur MCP afin de commander l'ESP32 en langage naturel.
+
+Dans un second temps, nous avons ajouté un capteur de luminosité et implémenté les protocoles CoAP et MQTT.
+
+Enfin, nous avons comparé les trois protocoles en étudiant les temps de réponse, les transmissions réseau et la consommation énergétique estimée.
+
+## Matériel utilisé
+
+- ESP32-S3 DevKit C1.
+- Breadboard.
+- LED externe.
+- Résistance de 220 Ω.
+- Photorésistance (LDR).
+- Résistance de 10 kΩ.
+- Fils de connexion.
+- MacBook.
+
+## Outils et technologies utilisés
+
+| Outil | Utilisation |
+|---|---|
+| Arduino IDE | Compilation et téléversement du programme |
+| Visual Studio Code | Développement du code |
+| C++ | Programmation de l'ESP32 |
+| Python | Agent IA, serveur MCP et tests de performances |
+| Ollama | Exécution locale du modèle IA |
+| Qwen3:1.7b | Interprétation du langage naturel |
+| curl | Tests HTTP |
+| aiocoap | Tests CoAP |
+| Mosquitto | Broker MQTT |
+| PubSubClient | Communication MQTT sur l'ESP32 |
+| tcpdump | Analyse des transmissions réseau |
+| Git et GitHub | Gestion des versions du projet |
+
+## Branchement des composants
+
+## Installation et configuration du projet
+
+### 1. Configuration d'Arduino IDE
+
+Sélectionner la carte ESP32S3 Dev Module dans Arduino IDE et installer les bibliothèques suivantes :
+
+- CoAP simple library (hirotakaster).
+- PubSubClient (Nick O'Leary).
+
+Les bibliothèques WiFi, WiFiUDP et WebServer sont fournies avec le support ESP32.
+
+### 2. Configuration du réseau Wi-Fi
+
+Pour éviter de publier le mot de passe Wi-Fi sur GitHub, les identifiants sont enregistrés dans le fichier `secrets.h`.
+
+Créer ce fichier à partir du fichier exemple :
+
+`cp secrets.example.h secrets.h`
+
+Personnaliser ensuite le nom et le mot de passe du réseau Wi-Fi.
+
+Compiler et téléverser le programme `device-firmware.ino` sur l'ESP32.
+
+Connecter le Mac au réseau Wi-Fi créé par l'ESP32.
+
+### 3. Configuration de l'environnement Python
+
+Depuis la racine du projet, créer un environnement virtuel :
+
+`python3 -m venv .venv`
+
+Activer l'environnement :
+
+`source .venv/bin/activate`
+
+Installer les dépendances :
+
+`pip install -r src/requirements.txt`
+
+### 4. Configuration de l'intelligence artificielle
+
+Installer Ollama, puis télécharger le modèle utilisé :
+
+`ollama pull qwen3:1.7b`
+
+Vérifier qu'Ollama est démarré.
+
+Tester le serveur MCP :
+
+`python src/ai/mcp/test_mcp.py`
+
+Lancer l'agent IA :
+
+`python src/ai/agents/agent.py`
+
+L'utilisateur peut alors communiquer avec l'ESP32 en langage naturel.
+
+### 5. Configuration de MQTT
+
+Installer Mosquitto sur macOS :
+
+`brew install mosquitto`
+
+Vérifier l'adresse IP du Mac sur le réseau de l'ESP32 :
+
+`ipconfig getifaddr en0`
+
+Dans notre expérimentation, cette adresse est 192.168.4.2. Si elle est différente, adapter le fichier `mosquitto.conf`, le code MQTT de l'ESP32 et le script de comparaison.
+
+Démarrer le broker :
+
+`mosquitto -c src/core/mqtt/mosquitto.conf -v`
+
+Le broker doit rester actif pendant les tests MQTT. La configuration sans authentification est uniquement destinée au réseau local de test.
+
+### 6. Exécution des tests de performances
+
+Vérifier que l'ESP32 et le broker MQTT sont opérationnels.
+
+Lancer le script de comparaison :
+
+`python src/tests/compare_protocols.py`
+
+Ce programme réalise dix requêtes pour chacun des trois protocoles et calcule les temps moyens de réponse.
+
+### LED
+
+- GPIO 42 relié à l'anode de la LED à travers une résistance de 220 Ω.
+- Cathode de la LED reliée à GND.
+
+### Capteur de luminosité
+
+- Première patte de la photorésistance reliée à 3,3 V.
+- Deuxième patte reliée au GPIO 4.
+- Résistance de 10 kΩ entre le GPIO 4 et GND.
+
+Ce montage forme un pont diviseur de tension permettant de mesurer les variations de luminosité.
+
 ## Partie 1 – LAN, HTTP, IA et MCP
 
 ### Mise en place du réseau local
@@ -93,6 +238,68 @@ Formule utilisée : E = U × I × t.
 Nous utilisons une tension de 3,3 V et un courant de référence de 88 mA correspondant à la réception Wi-Fi de l'ESP32-S3.
 
 Cette estimation suppose un courant constant pendant la durée de la requête. Elle ne représente pas une mesure réelle de la consommation de la carte.
+
+
+## Difficultés rencontrées et solutions apportées
+
+### 1. Communication CoAP
+
+Lors des premiers tests, le client CoAP ne recevait pas de réponse exploitable, alors que le serveur HTTP fonctionnait correctement.
+
+Nous avons donc vérifié la connexion réseau avec une requête HTTP afin d'écarter un problème de Wi-Fi.
+
+Nous avons ensuite identifié un problème concernant le token CoAP. Nous avons modifié la réponse du serveur pour transmettre le token de la requête initiale.
+
+Après cette correction, le client CoAP a pu récupérer la valeur du capteur.
+
+### 2. Comparaison des temps de réponse
+
+Au départ, nous avons utilisé la commande `time` pour mesurer les temps d'exécution de curl et aiocoap-client.
+
+Les premiers résultats étaient les suivants :
+
+| Protocole | Temps moyen |
+|---|---:|
+| HTTP | 40 ms |
+| CoAP | 119,8 ms |
+
+Cependant, cette méthode incluait le temps de démarrage des programmes, notamment celui de Python pour CoAP.
+
+Pour améliorer la comparaison, nous avons créé un script Python qui initialise les clients avant de commencer les mesures.
+
+Les nouveaux résultats étaient les suivants :
+
+| Protocole | Temps moyen |
+|---|---:|
+| HTTP | 25,26 ms |
+| CoAP | 12,42 ms |
+
+Cette étape nous a permis de comprendre l'importance de la méthode de mesure dans une comparaison de performances.
+
+### 3. Connexion au broker MQTT
+
+Lors des premiers tests MQTT, les clients ne parvenaient pas à communiquer correctement avec le broker Mosquitto.
+
+Nous avons vérifié la configuration du broker et les autorisations réseau du Mac.
+
+Après avoir autorisé les connexions entrantes de Mosquitto dans le coupe-feu, la communication MQTT a fonctionné.
+
+### 4. Analyse des transmissions réseau
+
+Nous avons utilisé tcpdump sur l'interface Wi-Fi en0 pour capturer les échanges entre le Mac et l'ESP32.
+
+Nous avons distingué les paquets contenant les données utiles des paquets nécessaires à la gestion des connexions.
+
+Dans le cas de MQTT, les messages PINGREQ et PINGRESP ont été identifiés comme des messages de maintien de connexion et séparés des échanges liés à la demande de luminosité.
+
+### 5. Estimation de la consommation énergétique
+
+Nous ne disposons pas de mesures électriques directes de la consommation de l'ESP32.
+
+Nous avons donc utilisé une estimation simplifiée à partir de la tension, d'un courant de référence et du temps de réponse.
+
+Cette méthode permet d'obtenir un ordre de grandeur théorique, mais ne tient pas compte précisément des différents états matériels de la carte, des durées réelles de transmission et de réception, ni de la consommation entre les requêtes.
+
 
 ### Conclusion
 
