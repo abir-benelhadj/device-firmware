@@ -1,19 +1,20 @@
-#include "core/WifiManage.h"
-#include "core/HttpManage.h"
-#include "core/WifiManage.cpp"
-#include "core/HttpManage.cpp"
-
-
-const char* WIFI_SSID = "LLMThings-IoT";
-const char* WIFI_PASSWORD = "llmthings2026";
+#include <WiFi.h>
+#include "src/core/wifi/WifiManage.h"
+#include "src/core/http/HttpManage.h"
+#include "secrets.h"
 
 void setup() {
   Serial.begin(115200);
 
- 
-  connectWifi(WIFI_SSID, WIFI_PASSWORD);
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(WIFI_SSID, WIFI_PASSWORD);
+
+  Serial.print("Adresse IP : ");
+  Serial.println(WiFi.softAPIP());
+
   setupHttpServer();
 }
+
 void loop() {
   handleHttpClient();
 }
