@@ -1,33 +1,20 @@
+# Compte rendu de TP — Projet IoT sur ESP32-S3
 
-# Projet IoT – ESP32-S3
+- Eudes KOKPATA et Abir BEN EL HADJ
+- Master 2 Informatique – Computer and Network Systems
+- Université Paris-Saclay | 2026–2027
 
-- **Étudiants :** Eudes KOKPATA et Abir BEN EL HADJ
-- **Formation :** Master 2 Informatique – Computer and Network Systems
-- **Université :** Paris-Saclay
-- **Année universitaire :** 2026-2027
+## Objectif du TP
 
-## Introduction
+Le but de ce TP est de comprendre comment un objet connecté communique sur un réseau et comment le choix d'un protocole peut influencer les transmissions, le temps de réponse et l'énergie consommée.
 
-L'objectif de ce projet est de mettre en place un objet connecté à l'aide d'un ESP32-S3, puis d'étudier différents protocoles de communication utilisés dans le domaine de l'IoT.
+On utilise un ESP32-S3 avec une LED et un capteur de luminosité. On commence par HTTP pour comprendre la communication client/serveur. On ajoute ensuite une IA et MCP pour commander l'objet en langage naturel. On utilise le capteur comme source de données commune pour comparer HTTP et CoAP, puis on passe à MQTT pour étudier une communication basée sur les événements.
 
-Dans un premier temps, nous avons créé un réseau local et un serveur HTTP permettant de contrôler une LED. Nous avons ensuite intégré une intelligence artificielle générative et un serveur MCP afin de commander l'ESP32 en langage naturel.
+L'objectif n'est donc pas seulement de faire fonctionner trois protocoles, mais de comprendre dans quelles situations chacun est intéressant et quelles sont les limites de nos mesures.
 
-Dans un second temps, nous avons ajouté un capteur de luminosité et implémenté les protocoles CoAP et MQTT.
+## Matériel et environnement de travail
 
-Enfin, nous avons comparé les trois protocoles en étudiant les temps de réponse, les transmissions réseau et la consommation énergétique estimée.
-
-## Matériel utilisé
-
-- ESP32-S3 DevKit C1.
-- Breadboard.
-- LED externe.
-- Résistance de 220 Ω.
-- Photorésistance (LDR).
-- Résistance de 10 kΩ.
-- Fils de connexion.
-- MacBook.
-
-## Outils et technologies utilisés
+On utilise le matériel suivant : ESP32-S3 DevKit C1, breadboard, LED externe, résistance de 220 Ω, photorésistance LDR, résistance de 10 kΩ, fils de connexion et MacBook.
 
 | Outil | Utilisation |
 |---|---|
@@ -44,565 +31,421 @@ Enfin, nous avons comparé les trois protocoles en étudiant les temps de répon
 | tcpdump | Analyse des transmissions réseau |
 | Git et GitHub | Gestion des versions du projet |
 
-## Branchement des composants
+## Préparation et installation
 
-Effectuer les branchements avant de brancher la carte au câble USB.
+On effectue les installations avec Internet avant de se connecter au point d’accès de l’ESP32. Dans Arduino IDE, on installe le support ESP32 d’Espressif et les bibliothèques CoAP simple (hirotakaster) et PubSubClient (Nick O’Leary). On sélectionne la carte ESP32S3 Dev Module. WiFi, WiFiUDP et WebServer sont fournis avec le support ESP32.
 
-### LED
-
-- GPIO 42 relié à l'anode de la LED à travers une résistance de 220 Ω.
-- Cathode de la LED reliée à GND.
-
-### Capteur de luminosité
-
-- Première patte de la photorésistance reliée à 3,3 V.
-- Deuxième patte reliée au GPIO 4.
-- Résistance de 10 kΩ entre le GPIO 4 et GND.
-
-Ce montage forme un pont diviseur de tension permettant de mesurer les variations de luminosité.
-
-## Installation et configuration du projet
-
-Toutes les commandes sont à exécuter depuis la racine du dépôt, sauf indication contraire.
-
-### 1. Installation des outils et des dépendances (avec Internet)
-
-Installer Arduino IDE, le support des cartes ESP32 d'Espressif et sélectionner la carte **ESP32S3 Dev Module**.
-
-Installer les bibliothèques Arduino suivantes :
-
-- CoAP simple library (hirotakaster).
-- PubSubClient (Nick O'Leary).
-
-Les bibliothèques WiFi, WiFiUDP et WebServer sont fournies avec le support ESP32.
-
-Créer et activer l'environnement virtuel Python, puis installer les dépendances :
+On récupère le dépôt et on prépare l’environnement Python :
 
 ```bash
+git clone -b feature/core-services-sleep-wakeup https://github.com/abir-benelhadj/device-firmware.git
+cd device-firmware
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r src/requirements.txt
 ```
 
-Installer Ollama, vérifier qu'il est démarré, puis télécharger le modèle :
+Après installation et démarrage d’Ollama, on télécharge le modèle et on installe Mosquitto sur macOS :
 
 ```bash
 ollama pull qwen3:1.7b
-```
-
-Installer Mosquitto sur macOS avec Homebrew :
-
-```bash
 brew install mosquitto
 ```
 
-Effectuer ces installations avant de se connecter au réseau Wi-Fi de l'ESP32, car ce réseau local ne fournit pas d'accès à Internet.
-
-### 2. Configuration du réseau Wi-Fi et téléversement
-
-Pour éviter de publier le mot de passe Wi-Fi sur GitHub, les identifiants sont enregistrés dans le fichier `secrets.h`, ignoré par Git.
-
-Créer ce fichier à partir du fichier exemple, s'il n'existe pas déjà :
+On crée `secrets.h` à partir de `secrets.example.h` uniquement si ce fichier n’existe pas déjà. Il contient les identifiants Wi-Fi et reste exclu de Git.
 
 ```bash
 cp secrets.example.h secrets.h
 ```
 
-Personnaliser ensuite le nom et le mot de passe du réseau Wi-Fi. Le réseau utilisé pendant nos tests est `IoT_ZT`.
+On effectue les branchements hors tension, puis on branche la carte par USB et on téléverse `device-firmware.ino`. Si l’adresse du Mac diffère de 192.168.4.2, on adapte `mosquitto.conf`, l’adresse du broker dans le firmware et les scripts concernés avant de téléverser à nouveau. Les commandes du rapport sont exécutées depuis la racine du dépôt. Le broker sans authentification est réservé au réseau local de test.
 
-Brancher l'ESP32 au Mac avec le câble USB. Compiler et téléverser le programme `device-firmware.ino` avec Arduino IDE.
+## 1. Mise en place du LAN et du serveur HTTP
 
-Connecter ensuite le Mac au réseau Wi-Fi créé par l'ESP32.
-
-Vérifier l'adresse IP du Mac et la communication avec l'ESP32 :
+Avant de pouvoir commander un objet connecté, on doit établir la communication réseau. On configure l’ESP32 en point d’accès Wi-Fi. Le Mac se connecte au réseau IoT_ZT. L’ESP32 possède l’adresse 192.168.4.1 et le Mac reçoit l’adresse 192.168.4.2. On vérifie la communication avec ping avant de tester le serveur HTTP sur le port 80.
 
 ```bash
 ipconfig getifaddr en0
 ping -c 4 192.168.4.1
 ```
 
-Dans notre expérimentation, l'adresse du Mac est `192.168.4.2`.
+![Vérification du LAN : quatre réponses, aucune perte de paquets (capture fournie, p. 2).](images/figure_01.png)
 
-Si elle est différente, adapter le fichier `src/core/mqtt/mosquitto.conf`, l'adresse du broker dans le code MQTT de l'ESP32 et le script de comparaison.
+*Figure 1 – Vérification du LAN : quatre réponses, aucune perte de paquets (capture fournie, p. 2).*
 
-Téléverser à nouveau le programme si le code de l'ESP32 a été modifié.
-
-### 3. Exécution de MCP et de l'agent IA
-
-Vérifier qu'Ollama est démarré et que l'environnement Python est activé dans le terminal utilisé.
-
-Tester le serveur MCP :
+On commence avec HTTP, car il permet de tester facilement les échanges entre un client et un serveur. On crée une API REST sur l’ESP32 : dans notre projet, une requête GET permet de consulter un état et une requête POST permet de le modifier. On vérifie d’abord le fonctionnement de la communication avant de passer à des protocoles plus adaptés à l’IoT.
 
 ```bash
-python src/ai/mcp/test_mcp.py
+curl -i http://192.168.4.1/api/led/status
+curl -i -X POST http://192.168.4.1/api/led/on
+curl -i -X POST http://192.168.4.1/api/led/off
 ```
 
-Lancer l'agent IA :
+### Serveur HTTP et commandes manuelles
 
-```bash
-python src/ai/agents/agent.py
+![Schéma des échanges HTTP entre le Mac et l’ESP32](images/schema_http.png)
+
+*Schéma A – On ouvre une connexion TCP, on envoie une requête HTTP, puis on reçoit la réponse. Les échanges de fermeture sont représentés de manière simplifiée.*
+
+On branche la LED sur le GPIO 42 à travers une résistance de 220 Ω, avec la cathode reliée à GND. La résistance limite le courant qui traverse la LED.
+
+```text
+GPIO 42 ── Résistance 220 Ω ── Anode LED | Cathode ── GND
 ```
 
-L'utilisateur peut alors communiquer avec l'ESP32 en langage naturel.
+Ce schéma indique le branchement électrique de la LED (ce n'est pas une photographie de la maquette). On vérifie d’abord son état, puis on l’allume et on l’éteint à distance. Après chaque commande, on consulte son état avec GET.
 
-Utiliser `Ctrl+C` pour quitter l'agent.
+![État initial de la LED : off et réponse HTTP 200 OK.](images/figure_02.png)
 
-### 4. Démarrage du broker MQTT
+*Figure 2 – État initial de la LED : off et réponse HTTP 200 OK.*
 
-Depuis la racine du dépôt, dans un terminal dédié :
+![Requête POST /api/led/on et vérification de l’état on.](images/figure_03.png)
 
-```bash
-mosquitto -c src/core/mqtt/mosquitto.conf -v
-```
+*Figure 3 – Requête POST /api/led/on et vérification de l’état on.*
 
-Le broker doit rester actif pendant les tests MQTT.
+![Requête POST /api/led/off et vérification de l’état off.](images/figure_04.png)
 
-Si nécessaire, autoriser les connexions entrantes de Mosquitto dans le coupe-feu du Mac.
+*Figure 4 – Requête POST /api/led/off et vérification de l’état off.*
 
-La configuration sans authentification est uniquement destinée au réseau local de test.
+Les réponses HTTP 200 OK et les états retournés confirment que les routes fonctionnent. On peut également gérer un état logique actif ou inactif avec les routes sleep et wakeup. Il ne s’agit pas d’une veille matérielle réelle. Les captures fournies ne montrent pas ce dernier test.
 
-### 5. Exécution des tests de performances
+### IA générative et MCP
 
-Vérifier que l'ESP32 et le broker MQTT sont opérationnels.
+On souhaite commander la LED sans avoir à connaître les routes de l’API ni à écrire directement les requêtes HTTP. L’intérêt est de séparer la compréhension de la demande, réalisée par l’IA, de l’exécution réelle de la commande, réalisée par l’outil MCP. On utilise Ollama avec le modèle Qwen3:1.7b, un agent Python et un serveur MCP. Le serveur MCP contient un outil générique qui reçoit une méthode GET ou POST et une route, ce qui évite de créer un outil différent pour chaque action.
 
-Dans un autre terminal, activer l'environnement Python et lancer le script :
+![Schéma de la chaîne IA, MCP et HTTP](images/schema_mcp.png)
+
+*Schéma B – On transforme une demande en langage naturel en une requête HTTP grâce à MCP.*
 
 ```bash
 source .venv/bin/activate
-python src/tests/compare_protocols.py
-```
-
-Ce programme réalise dix requêtes pour chacun des trois protocoles et calcule les temps moyens de réponse.
-
-Les tests manuels de chaque protocole sont détaillés dans les parties suivantes.
-
-## Partie 1 – LAN, HTTP, IA et MCP
-
-### Mise en place du réseau local
-
-L'ESP32-S3 est configuré en mode point d'accès Wi-Fi (Access Point).
-
-- Adresse IP de l'ESP32 : 192.168.4.1
-- Adresse IP du Mac pendant les tests : 192.168.4.2
-- Serveur HTTP : port 80
-
-Les communications sont réalisées sur un réseau local sans nécessiter Internet.
-
-### Serveur HTTP
-
-Le serveur HTTP permet de contrôler une LED externe connectée au GPIO 42 et de gérer un état logique actif ou inactif de la carte.
-
-| Méthode | Route | Fonction |
-|---|---|---|
-| POST | /api/led/on | Allumer la LED |
-| POST | /api/led/off | Éteindre la LED |
-| GET | /api/led/status | Consulter l'état de la LED |
-| POST | /api/core/sleep | Passer à l'état inactif |
-| POST | /api/core/wakeup | Passer à l'état actif |
-| GET | /api/core/sleep | Consulter l'état logique de la carte |
-| GET | /api/core/wakeup | Consulter l'état logique de la carte |
-
-L'état inactif est simulé et ne correspond pas à une véritable veille matérielle.
-
-Exemples de tests manuels :
-
-Allumer la LED :
-
-```bash
-curl -X POST http://192.168.4.1/api/led/on
-```
-
-Consulter l'état de la LED :
-
-```bash
-curl http://192.168.4.1/api/led/status
-```
-
-Éteindre la LED :
-
-```bash
-curl -X POST http://192.168.4.1/api/led/off
-```
-
-Passer à l'état inactif :
-
-```bash
-curl -X POST http://192.168.4.1/api/core/sleep
-```
-
-Consulter l'état de la carte :
-
-```bash
-curl http://192.168.4.1/api/core/sleep
-```
-
-Réactiver la carte :
-
-```bash
-curl -X POST http://192.168.4.1/api/core/wakeup
-```
-
-### Intelligence artificielle et MCP
-
-Nous utilisons Ollama avec le modèle Qwen3:1.7b pour interpréter les demandes en langage naturel.
-
-Le serveur MCP propose un outil générique permettant d'envoyer des requêtes HTTP GET et POST à l'ESP32.
-
-L'agent IA sélectionne une action parmi les actions disponibles.
-
-La communication suit le principe suivant :
-
-Utilisateur → Agent IA → MCP → HTTP → ESP32.
-
-Test du serveur MCP indépendamment de l'intelligence artificielle :
-
-```bash
 python src/ai/mcp/test_mcp.py
-```
-
-Lancement de l'agent :
-
-```bash
+ollama list
 python src/ai/agents/agent.py
 ```
 
-Exemples de commandes testées :
+![Test direct de l'outil MCP](images/capture_test_mcp.png)
 
-- Allume la LED.
-- Donne-moi l'état de la LED.
-- Éteins la LED.
+*Capture complémentaire – On teste MCP sans l'agent IA : la requête POST retourne HTTP 200 OK et l'état de la LED est on (document de captures, p. 3).*
 
-L'outil MCP est générique, mais l'agent IA se limite aux actions prévues dans son code (LED et état logique de la carte).
+![Modèle Qwen3:1.7b installé localement.](images/figure_05.png)
 
-Les commandes différées et la lecture du capteur par l'agent IA ne sont pas implémentées.
+*Figure 5 – Modèle Qwen3:1.7b installé localement.*
 
-## Partie 1 bis – Capteur de luminosité
+![Commandes en langage naturel, appels MCP et réponses HTTP 200 OK (p. 3).](images/figure_06.png)
 
-Nous utilisons une photorésistance (LDR) associée à une résistance de 10 kΩ.
+*Figure 6 – Commandes en langage naturel, appels MCP et réponses HTTP 200 OK (p. 3).*
 
-Le capteur est alimenté en 3,3 V et connecté au GPIO 4 de l'ESP32.
+On observe que les demandes « Allume la LED », « Donne-moi l’état de la LED » et « Éteins la LED » déclenchent les bonnes routes HTTP. L’outil MCP reste générique, mais l’agent ne connaît que les actions prévues dans son code. Les demandes différées ne sont pas prises en charge.
 
-La fonction `analogRead()` permet de récupérer une valeur numérique comprise entre 0 et 4095.
+On peut également tester directement les routes de veille logique :
 
-Cette valeur représente la luminosité relative et non une mesure en lux.
+```bash
+curl -i -X POST http://192.168.4.1/api/core/sleep
+curl http://192.168.4.1/api/core/sleep
+curl -i -X POST http://192.168.4.1/api/core/wakeup
+curl http://192.168.4.1/api/core/wakeup
+```
 
-Test HTTP :
+Ces commandes sont documentées dans le README, mais on ne dispose pas ici de capture de leur résultat. La lecture du capteur par l’agent IA n’est pas implémentée non plus.
+
+## 1 bis. Capteur de luminosité
+
+Avec la LED, on a testé la commande d’un actionneur. On ajoute maintenant un capteur pour récupérer des informations sur l’environnement. On choisit une photorésistance (LDR). Sa résistance diminue quand la lumière augmente. On réalise un pont diviseur de tension : la LDR est reliée au 3,3 V et au GPIO 4, puis une résistance de 10 kΩ relie le GPIO 4 à GND. On lit la tension avec analogRead(4), qui fournit une valeur numérique de 0 à 4095, et non une mesure en lux.
+
+![Schéma de principe du branchement du capteur (p. 4).](images/figure_07.png)
+
+*Figure 7 – Schéma de principe du branchement du capteur (p. 4).*
+
+On ajoute la route `/api/luminosity` au serveur HTTP pour accéder à la mesure à distance. Le même capteur est utilisé avec les trois protocoles, afin de comparer la transmission de la même information plutôt que trois opérations différentes. On fait varier la lumière reçue par le capteur et on répète la requête pour observer les valeurs retournées.
+
+```bash
+curl -i http://192.168.4.1/api/luminosity
+```
+
+![Plusieurs lectures de luminosité avec HTTP : les valeurs changent (p. 5).](images/figure_08.png)
+
+*Figure 8 – Plusieurs lectures de luminosité avec HTTP : les valeurs changent (p. 5).*
+
+## 2. Passage au CoAP
+
+HTTP permet déjà de récupérer la luminosité, mais on souhaite réduire les échanges nécessaires, car un objet connecté peut avoir des ressources limitées. On ajoute donc un serveur CoAP sur l’ESP32 avec la bibliothèque CoAP simple. CoAP utilise UDP sur le port 5683 dans notre projet, alors que HTTP utilise TCP. On conserve le même capteur et la même route pour comparer les échanges. CoAP utilise des messages compacts et, avec UDP, n’a pas besoin d’établir une connexion TCP avant la requête. Il peut néanmoins utiliser des confirmations et des retransmissions pour fiabiliser les échanges.
+
+![Schéma des échanges CoAP](images/schema_coap.png)
+
+*Schéma C – On envoie une demande CoAP sur UDP et on reçoit la réponse associée grâce au token. Le schéma représente l’échange de deux datagrammes observé pendant le TP ; CoAP peut aussi retransmettre des messages si nécessaire.*
 
 ```bash
 curl http://192.168.4.1/api/luminosity
-```
-
-Exemple de résultat obtenu :
-
-```json
-{"luminosity":254}
-```
-
-Pour vérifier le fonctionnement du capteur, nous pouvons le cacher avec la main, puis l'éclairer et répéter la requête.
-
-Nous observons alors une variation de la valeur retournée.
-
-Ce même capteur est utilisé pour comparer les performances des protocoles HTTP, CoAP et MQTT.
-
-## Partie 2 – CoAP
-
-### Implémentation
-
-Le protocole CoAP est destiné aux objets connectés disposant de ressources limitées.
-
-Contrairement à HTTP, qui utilise TCP dans notre projet, CoAP utilise UDP.
-
-Le serveur CoAP utilise le port 5683.
-
-La route `/api/luminosity` permet de récupérer la valeur du capteur de luminosité au format JSON.
-
-### Test manuel
-
-Activer l'environnement Python, puis exécuter :
-
-```bash
 aiocoap-client coap://192.168.4.1/api/luminosity
 ```
 
-Le client reçoit une valeur de luminosité au format JSON, comme lors du test HTTP.
+![Réponse HTTP.](images/figure_09.png)
 
-### Comparaison des performances
+*Figure 9 – Réponse HTTP.*
 
-Nous avons réalisé dix requêtes HTTP et dix requêtes CoAP avec un script Python afin de comparer les temps de réponse sans inclure le démarrage des clients.
+![Réponse CoAP : la valeur est proche de celle obtenue avec HTTP.](images/figure_10.png)
 
-Nous avons également utilisé tcpdump pour analyser les paquets échangés lors d'une requête pour chaque protocole.
+*Figure 10 – Réponse CoAP : la valeur est proche de celle obtenue avec HTTP.*
 
-| Critère | HTTP | CoAP |
-|---|---:|---:|
-| Temps moyen de réponse | 25,26 ms | 12,42 ms |
-| Nombre de paquets | 13 | 2 |
-| Charge utile TCP/UDP | 196 octets | 49 octets |
-| Énergie estimée | 7,34 mJ | 3,61 mJ |
+### Analyse des transmissions
 
-### Estimation énergétique
-
-Formule utilisée :
-
-E = U × I × t
-
-Avec :
-
-- E : énergie estimée en joules.
-- U : tension en volts.
-- I : courant en ampères.
-- t : temps de réponse en secondes.
-
-Nous utilisons une tension de 3,3 V et un courant de référence supposé constant de 88 mA (0,088 A).
-
-Cette valeur est issue de la documentation technique d'Espressif :
-
-[ESP32-S3 Series Datasheet v2.2, section 5.6.1, tableau 5-7, page 66](https://documentation.espressif.com/esp32_s3_datasheet_en.pdf#page=66).
-
-Elle correspond au courant de crête indiqué en réception Wi-Fi HT20, avec le processeur au repos et les périphériques désactivés.
-
-Exemple de calcul pour HTTP :
-
-E = 3,3 × 0,088 × 0,02526
-
-E ≈ 0,00734 J
-
-Soit environ 7,34 mJ.
-
-Cette estimation suppose un courant constant pendant la durée de la requête. Elle ne représente pas une mesure réelle de la consommation de la carte.
-
-### Conclusion de la comparaison HTTP et CoAP
-
-Dans notre expérimentation, CoAP réduit :
-
-- Le temps moyen de réponse de 50,8 %.
-- Le nombre de paquets échangés de 84,6 %.
-- La quantité de données transportées (charge utile TCP/UDP) de 75 %.
-
-CoAP est donc plus léger que HTTP dans les conditions de nos tests.
-
-Cela présente un intérêt pour les objets connectés disposant de ressources limitées.
-
-## Partie 3 – MQTT
-
-### Implémentation
-
-MQTT est un protocole de communication basé sur un système de publication et d'abonnement.
-
-Les communications passent par un intermédiaire appelé broker.
-
-Nous utilisons Mosquitto comme broker MQTT sur le Mac et la bibliothèque PubSubClient sur l'ESP32.
-
-Le broker utilise l'adresse IP 192.168.4.2 et le port 1883.
-
-Deux topics sont utilisés :
-
-- `iot/luminosity/request` : demande de la valeur du capteur.
-- `iot/luminosity` : réception de la valeur au format JSON.
-
-L'ESP32 reste connecté au broker et transmet la luminosité lorsqu'il reçoit une demande.
-
-### Tests manuels
-
-Dans un premier terminal, démarrer le broker Mosquitto :
+On capture une requête par protocole avec tcpdump sur l’interface Wi-Fi en0. On compte les paquets et on additionne les longueurs de charge utile TCP ou UDP, sans les en-têtes de transport.
 
 ```bash
-mosquitto -c src/core/mqtt/mosquitto.conf -v
+sudo tcpdump -i en0 -n -w /tmp/http.pcap \
+'host 192.168.4.1 and tcp port 80'
+sudo tcpdump -i en0 -n -w /tmp/coap.pcap \
+'host 192.168.4.1 and udp port 5683'
 ```
 
-Laisser ce terminal ouvert.
-
-Dans un deuxième terminal, s'abonner au topic de luminosité :
-
-```bash
-mosquitto_sub -h 192.168.4.2 -t "iot/luminosity" -v
-```
-
-Dans un troisième terminal, envoyer une demande :
-
-```bash
-mosquitto_pub -h 192.168.4.2 -t "iot/luminosity/request" -m "get"
-```
-
-Exemple de réponse obtenue dans le terminal d'abonnement :
-
-```json
-{"luminosity":173}
-```
-
-### Comparaison finale des performances
-
-Nous avons réalisé dix requêtes pour chaque protocole à l'aide du script `src/tests/compare_protocols.py`.
-
-Pour reproduire cette comparaison, laisser le broker MQTT actif et exécuter :
-
-```bash
-source .venv/bin/activate
-python src/tests/compare_protocols.py
-```
-
-Nous avons également utilisé tcpdump pour analyser les transmissions entre le Mac et l'ESP32.
-
-| Critère | HTTP | CoAP | MQTT |
-|---|---:|---:|---:|
-| Transport | TCP | UDP | TCP |
-| Temps moyen | 31,64 ms | 9,63 ms | 9,15 ms |
-| Nombre de paquets | 13 | 2 | 3 |
-| Charge utile TCP/UDP | 196 octets | 49 octets | 65 octets |
-| Énergie estimée | 9,19 mJ | 2,80 mJ | 2,66 mJ |
-
-### Reproduction des captures réseau
-
-Les captures sont effectuées sur l'interface Wi-Fi `en0`, entre le Mac et l'ESP32.
-
-Vérifier le nom de l'interface si nécessaire.
-
-Pour chaque protocole, lancer la capture dans un terminal, exécuter la requête dans un autre terminal, puis arrêter la capture avec `Ctrl+C` avant de lire le fichier.
-
-#### Capture HTTP
-
-Dans un premier terminal :
-
-```bash
-sudo tcpdump -i en0 -n -w /tmp/http.pcap 'host 192.168.4.1 and tcp port 80'
-```
-
-Dans un deuxième terminal :
-
-```bash
-curl http://192.168.4.1/api/luminosity
-```
-
-Arrêter la capture avec `Ctrl+C`, puis lire le fichier :
+On lance une capture à la fois, puis on envoie la requête correspondante dans un autre terminal. On arrête la capture avec Ctrl+C avant de relire le fichier :
 
 ```bash
 sudo tcpdump -nn -r /tmp/http.pcap
-```
-
-#### Capture CoAP
-
-Dans un premier terminal :
-
-```bash
-sudo tcpdump -i en0 -n -w /tmp/coap.pcap 'host 192.168.4.1 and udp port 5683'
-```
-
-Dans un deuxième terminal, avec l'environnement Python activé :
-
-```bash
-aiocoap-client coap://192.168.4.1/api/luminosity
-```
-
-Arrêter la capture avec `Ctrl+C`, puis lire le fichier :
-
-```bash
 sudo tcpdump -nn -r /tmp/coap.pcap
 ```
 
-#### Capture MQTT
+![Capture HTTP : connexion, requête, retransmission, réponse et fermeture.](images/figure_11.png)
 
-Le broker et l'abonnement MQTT doivent être actifs avant la capture.
+*Figure 11 – Capture HTTP : connexion, requête, retransmission, réponse et fermeture.*
 
-Dans un terminal :
+![Capture CoAP : deux datagrammes UDP.](images/figure_12.png)
+
+*Figure 12 – Capture CoAP : deux datagrammes UDP.*
+
+| Critère | HTTP | CoAP |
+| --- | --- | --- |
+| Paquets capturés | 15 | 2 |
+| Charge utile totale | 284 octets | 49 octets |
+| Sans retransmission | 196 octets | 49 octets |
+
+HTTP : 88 + 88 + 90 + 18 = 284 octets, dont une retransmission de 88 octets. CoAP : 21 + 28 = 49 octets. On observe 86,7 % de paquets en moins et 82,7 % de charge utile en moins avec CoAP sur cet échange, retransmission HTTP comprise. Les paquets de contrôle TCP n’ont pas de charge utile mais occupent quand même le réseau. On compare donc ici les paquets et leur charge utile, pas le volume radio total.
+
+### Temps de réponse et énergie estimée
+
+On utilise compare_http_coap.py pour envoyer dix requêtes par protocole et mesurer le temps entre l’envoi et la réception. On initialise les clients avant les mesures, puis on calcule la moyenne. On utilise `time.perf_counter()` juste avant l’envoi et après la réception de la réponse ; la différence est convertie en millisecondes. Cela évite de confondre le temps de démarrage d’un outil avec le temps de communication. On a effectué deux séries de tests.
 
 ```bash
-sudo tcpdump -i en0 -n -w /tmp/mqtt.pcap 'host 192.168.4.1 and tcp port 1883'
+python src/tests/compare_http_coap.py
 ```
 
-Dans un autre terminal :
+![Première série : plusieurs réponses CoAP durent près de trois secondes (p. 10).](images/figure_13.png)
+
+*Figure 13 – Première série : plusieurs réponses CoAP durent près de trois secondes (p. 10).*
+
+![Dernière série : plusieurs réponses HTTP durent près de trois secondes (p. 21).](images/figure_14.png)
+
+*Figure 14 – Dernière série : plusieurs réponses HTTP durent près de trois secondes (p. 21).*
+
+| Série | HTTP moyen | CoAP moyen | HTTP estimée | CoAP estimée |
+| --- | --- | --- | --- | --- |
+| 1 | 40,87 ms | 1 446,37 ms | 11,87 mJ | 420,03 mJ |
+| 2 | 1 496,96 ms | 12,39 ms | 434,72 mJ | 3,60 mJ |
+
+On remarque que les délais sont très variables. Les pics peuvent être liés aux retransmissions ou aux délais de traitement, mais leur cause exacte n’a pas été vérifiée. On ne peut donc pas conclure qu’un protocole est toujours plus rapide.
+
+### Méthode énergétique et limites
+
+On ne dispose pas d’une mesure directe du courant électrique. On utilise donc une estimation à courant constant :
+
+**E = U × I × t**
+
+On prend U = 3,3 V, I = 0,088 A (courant de référence supposé) et t en secondes. On utilise comme référence la [fiche technique ESP32-S3 d’Espressif](https://documentation.espressif.com/esp32_s3_datasheet_en.pdf), rubrique consommation Wi-Fi en réception. Ce courant ne représente pas la consommation moyenne de la carte entière. Par exemple, pour CoAP lors de la deuxième série :
+
+E = 3,3 × 0,088 × 0,01239 ≈ 0,00360 J, soit 3,60 mJ.
+
+Cette valeur représente un ordre de grandeur calculé à partir du temps de réponse. Elle ne représente pas une mesure électrique réelle de la carte. Pour une estimation plus précise, on devrait distinguer les phases d’émission, de réception, de repos et de veille, avec leurs courants et leurs durées respectifs. Le modèle serait alors `E ≈ U × Σ(I_état × t_état)`. On n’a pas mesuré ces durées ni ces courants ; on ne peut donc pas appliquer ce modèle plus précis à nos captures. De plus, le temps de réponse de bout en bout n’est pas le temps exact d’activité radio de la carte.
+
+### Résultats de la première version (avant les nouveaux tests)
+
+Le README conserve les résultats des premières expérimentations. On les présente séparément pour retracer l’évolution du TP : ils ne remplacent pas les deux nouvelles séries ci-dessus.
+
+| Critère | HTTP | CoAP |
+|---|---:|---:|
+| Temps moyen | 25,26 ms | 12,42 ms |
+| Paquets | 13 | 2 |
+| Charge utile | 196 octets | 49 octets |
+| Énergie estimée | 7,34 mJ | 3,61 mJ |
+
+Ces premiers résultats favorisaient CoAP, mais les nouvelles séries montrent que les temps de réponse restent sensibles aux conditions expérimentales.
+
+## 3. Passage à MQTT : publication autonome
+
+Avec HTTP et CoAP, le Mac doit demander la mesure à chaque fois. Si la lumière ne varie pas, il reçoit souvent la même information. On étudie donc MQTT pour voir comment éviter ces requêtes répétées. On installe le broker Mosquitto sur le Mac (192.168.4.2, port 1883) et on utilise PubSubClient sur l’ESP32. Le broker reçoit les publications et les transmet aux clients abonnés.
+
+Dans la première version, on utilisait MQTT en requête/réponse : le Mac publiait `get` sur `iot/luminosity/request` et l’ESP32 répondait sur `iot/luminosity`. On a mesuré les résultats historiques suivants avec `compare_protocols.py` (dix requêtes par protocole) :
+
+| Critère | HTTP | CoAP | MQTT sur demande |
+|---|---:|---:|---:|
+| Temps moyen | 31,64 ms | 9,63 ms | 9,15 ms |
+| Paquets | 13 | 2 | 3 |
+| Charge utile | 196 o | 49 o | 65 o |
+| Énergie estimée | 9,19 mJ | 2,80 mJ | 2,66 mJ |
+
+La connexion MQTT était déjà établie. Ces chiffres ne mesurent pas la nouvelle version autonome ; les publications spontanées et les messages retenus pourraient perturber l’ancien script.
+
+Après la recommandation du professeur, on modifie MqttManage.cpp : l’ESP32 lit le capteur toutes les 200 ms et compare la mesure à la dernière valeur publiée. Une différence d’au moins 50 unités déclenche une publication sur iot/luminosity. Le broker garde le dernier message retenu sur ce topic grâce au mécanisme `retain`, ce qui permet à un nouveau client abonné de recevoir immédiatement la dernière valeur disponible. On garde également la possibilité d’une demande manuelle.
+
+On distingue bien les cinq lectures locales par seconde (aucune requête réseau nécessaire) des publications MQTT : si la variation reste inférieure au seuil, aucune nouvelle mesure n’est publiée. Le seuil de 50 unités est un choix de notre implémentation pour éviter de publier à chaque petite fluctuation ; ce ne sont pas 50 lux. La connexion MQTT reste active et peut générer des messages de maintien de connexion.
+
+![Schéma MQTT autonome sur variation de luminosité](images/schema_mqtt.png)
+
+*Schéma D – On mesure localement toutes les 200 ms. Après la publication initiale, on publie seulement si la variation par rapport à la dernière valeur publiée atteint le seuil de 50 unités, ou si une demande manuelle est reçue. Le broker distribue le message aux clients abonnés.*
 
 ```bash
-mosquitto_pub -h 192.168.4.2 -t "iot/luminosity/request" -m "get"
+mosquitto -c src/core/mqtt/mosquitto.conf -v
+mosquitto_sub -h 192.168.4.2 -t "iot/luminosity" -v
 ```
 
-Arrêter la capture avec `Ctrl+C`, puis lire le fichier :
+On laisse le broker et le client abonné ouverts. On cache et on éclaire le capteur sans envoyer de commande mosquitto_pub. Les nouvelles valeurs sont reçues automatiquement.
+
+### Validation de MQTT autonome
+
+![Journal Mosquitto : démarrage, connexion de l’ESP32 et échanges MQTT (p. 11).](images/figure_15.png)
+
+*Figure 15 – Journal Mosquitto : démarrage, connexion de l’ESP32 et échanges MQTT (p. 11).*
+
+![Journal des publications MQTT](images/capture_mqtt_publications.png)
+
+*Capture complémentaire – Le broker reçoit les publications de l'ESP32 sur `iot/luminosity` et les transmet au client abonné (document de captures, p. 12).*
+
+![Client abonné : réception automatique de valeurs de luminosité (p. 13).](images/figure_16.png)
+
+*Figure 16 – Client abonné : réception automatique de valeurs de luminosité (p. 13).*
+
+On constate que la luminosité est transmise au client abonné sans interrogation manuelle. Le terminal affiche les valeurs reçues au format JSON. Le broker joue uniquement le rôle d’intermédiaire : aucune interface web ou base de données supplémentaire n’a été testée.
+
+### Analyse des transmissions MQTT
+
+On lance les captures suivantes séparément et on les arrête avec Ctrl+C avant de les relire.
 
 ```bash
-sudo tcpdump -nn -r /tmp/mqtt.pcap
+sudo tcpdump -i en0 -n -w /tmp/mqtt_stable.pcap 'host 192.168.4.1 and tcp port 1883'
+sudo tcpdump -nn -r /tmp/mqtt_stable.pcap
+sudo tcpdump -i en0 -n -w /tmp/mqtt_variation.pcap 'host 192.168.4.1 and tcp port 1883'
+sudo tcpdump -nn -r /tmp/mqtt_variation.pcap
 ```
 
-Pour calculer la quantité de données transportées, nous additionnons les longueurs de charge utile TCP ou UDP des paquets de l'échange étudié.
+On effectue deux captures sur la connexion TCP entre l’ESP32 et Mosquitto : une avec une luminosité relativement stable et une en faisant varier la lumière. On distingue les publications probables (35 ou 36 octets) des messages de maintien de connexion (2 octets) et des ACK TCP (0 octet).
 
-Les en-têtes réseau et les échanges locaux entre le client MQTT et le broker, tous deux sur le Mac, ne sont pas comptés.
+![Capture MQTT stable (fichier mqtt_stable.pcap, p. 14).](images/figure_17.png)
 
-### Limites de l'expérimentation
+*Figure 17 – Capture MQTT stable (fichier mqtt_stable.pcap, p. 14).*
 
-La connexion MQTT est déjà établie pendant les mesures.
+![Capture MQTT variable (fichier mqtt_variation.pcap, p. 15).](images/figure_18.png)
 
-Les paquets de connexion et de maintien de connexion MQTT ne sont pas inclus dans le tableau, contrairement aux paquets d'établissement et de fermeture TCP observés pour HTTP.
+*Figure 18 – Capture MQTT variable (fichier mqtt_variation.pcap, p. 15).*
 
-Les résultats peuvent varier selon les conditions du réseau et la charge des équipements.
+| Critère | Stable | Variable |
+| --- | --- | --- |
+| Paquets capturés | 24 | 25 |
+| Publications probables | 2 | 9 |
+| Charge utile des publications | 72 octets | 322 octets |
+| Charge utile TCP totale | 96 octets | 330 octets |
 
-L'estimation énergétique repose sur un courant constant de référence de 88 mA et une tension de 3,3 V.
+On observe deux publications même dans le test stable : la lumière ou la mesure a donc probablement varié. Les 72 octets du test stable et les 322 octets du test variable sont les charges utiles TCP des publications probables. Les totaux de 96 et 330 octets incluent aussi les messages de maintien de connexion, et pour la capture stable leurs retransmissions. Les durées exactes des captures ne sont pas établies. Les types de messages sont déduits de leur taille et de leur fréquence.
 
-Le temps mesuré est celui de la requête de bout en bout, et non le temps d'activité radio de l'ESP32.
+### Comparaison finale des transmissions
 
-Cette estimation ne constitue pas une mesure électrique réelle de la carte.
+On compare ensuite HTTP et CoAP sur environ 30 secondes, avec un intervalle cible de 200 ms. Les deux scripts réalisent chacun 67 requêtes. On conserve les captures MQTT précédentes, dont la durée n’est pas identique de façon vérifiée.
 
-Pour une estimation plus précise, il faudrait distinguer les durées et les courants de chaque état matériel (émission, réception, repos et veille), ou mesurer directement le courant de la carte.
+Pour reproduire les captures, on utilise les filtres suivants (séparément), pendant les boucles de requêtes Python, puis on arrête avec Ctrl+C :
 
-## Difficultés rencontrées et solutions apportées
+```bash
+sudo tcpdump -i en0 -n -w /tmp/http_30s.pcap 'host 192.168.4.1 and tcp port 80'
+sudo tcpdump -i en0 -n -w /tmp/coap_30s.pcap 'host 192.168.4.1 and udp port 5683'
+sudo tcpdump -nn -r /tmp/http_30s.pcap | wc -l
+sudo tcpdump -nn -r /tmp/coap_30s.pcap | wc -l
+```
 
-### 1. Communication CoAP
+![Capture HTTP : 834 paquets lors du premier comptage.](images/figure_19.png)
 
-Lors des premiers tests, le client CoAP ne recevait pas de réponse exploitable, alors que le serveur HTTP fonctionnait correctement.
+*Figure 19 – Capture HTTP : 834 paquets lors du premier comptage.*
 
-Nous avons donc vérifié la connexion réseau avec une requête HTTP afin d'écarter un problème de Wi-Fi.
+![Capture CoAP : 146 paquets.](images/figure_20.png)
 
-Nous avons ensuite identifié un problème concernant le token CoAP.
+*Figure 20 – Capture CoAP : 146 paquets.*
 
-Nous avons modifié la réponse du serveur pour transmettre le token de la requête initiale.
+| Critère | HTTP | CoAP | MQTT stable | MQTT variable |
+| --- | --- | --- | --- | --- |
+| Requêtes manuelles ou répétées | 67 | 67 | 0 | 0 |
+| Paquets capturés | 834 | 146 | 24 | 25 |
+| Intervalle cible | 200 ms | 200 ms | 200 ms (lecture locale) | 200 ms (lecture locale) |
 
-Après cette correction, le client CoAP a pu récupérer la valeur du capteur.
+Lecture locale du capteur pour MQTT, et non envoi d’une requête réseau. On obtient une réduction de 82,5 % des paquets capturés avec CoAP par rapport à HTTP pour le même nombre de requêtes (67). On observe environ 12,45 paquets par requête HTTP contre 2,18 en CoAP. La comparaison avec MQTT reste indicative, car les durées des captures sont différentes ou non vérifiées.
 
-### 2. Comparaison des temps de réponse
+Une seconde lecture du fichier HTTP a signalé un fichier tronqué et 826 paquets lisibles. On conserve le premier comptage de 834, confirmé par la capture initiale, en signalant cette anomalie. On n’a pas atteint les 150 requêtes théoriques en 30 secondes : l’intervalle de 200 ms est un objectif, pas une fréquence garantie.
 
-Au départ, nous avons utilisé la commande `time` pour mesurer les temps d'exécution de curl et aiocoap-client.
+<details>
+<summary>Commandes de reproduction des boucles HTTP et CoAP sur 30 secondes</summary>
 
-Les premiers résultats étaient les suivants :
+On active d'abord l'environnement virtuel et on lance une capture tcpdump dans un autre terminal. Les boucles visent une demande toutes les 200 ms ; si une réponse prend plus de temps, la fréquence réelle diminue.
 
-| Protocole | Temps moyen |
-|---|---:|
-| HTTP | 40 ms |
-| CoAP | 119,8 ms |
+HTTP :
 
-Cependant, cette méthode incluait le temps de démarrage des programmes, notamment celui de Python pour CoAP.
+```bash
+python - <<'PY'
+import time
+import httpx
 
-Pour améliorer la comparaison, nous avons créé un script Python qui initialise les clients avant de commencer les mesures.
+debut = time.monotonic()
+nombre = 0
+with httpx.Client(timeout=5) as client:
+    while time.monotonic() - debut < 30:
+        start = time.monotonic()
+        response = client.get("http://192.168.4.1/api/luminosity")
+        response.raise_for_status()
+        print(response.text)
+        nombre += 1
+        time.sleep(max(0, 0.2 - (time.monotonic() - start)))
+print("Nombre de requêtes HTTP :", nombre)
+PY
+```
 
-Les nouveaux résultats étaient les suivants :
+CoAP :
 
-| Protocole | Temps moyen |
-|---|---:|
-| HTTP | 25,26 ms |
-| CoAP | 12,42 ms |
+```bash
+python - <<'PY'
+import asyncio
+import time
+import aiocoap
 
-Cette étape nous a permis de comprendre l'importance de la méthode de mesure dans une comparaison de performances.
+async def main():
+    context = await aiocoap.Context.create_client_context()
+    debut = time.monotonic()
+    nombre = 0
+    while time.monotonic() - debut < 30:
+        start = time.monotonic()
+        request = aiocoap.Message(
+            code=aiocoap.GET,
+            uri="coap://192.168.4.1/api/luminosity"
+        )
+        response = await context.request(request).response
+        print(response.payload.decode())
+        nombre += 1
+        await asyncio.sleep(max(0, 0.2 - (time.monotonic() - start)))
+    print("Nombre de requêtes CoAP :", nombre)
+    await context.shutdown()
 
-### 3. Connexion au broker MQTT
+asyncio.run(main())
+PY
+```
 
-Lors des premiers tests MQTT, les clients ne parvenaient pas à communiquer correctement avec le broker Mosquitto.
+</details>
 
-Nous avons vérifié la configuration du broker et les autorisations réseau du Mac.
+## Difficultés rencontrées et solutions
 
-Après avoir autorisé les connexions entrantes de Mosquitto dans le coupe-feu, la communication MQTT a fonctionné.
+| Difficulté | Démarche et solution |
+|---|---|
+| Réponse CoAP inexploitable | On vérifie le réseau avec HTTP, puis on corrige le token pour associer la réponse à la requête. |
+| Mesures initiales peu comparables | Avec `time`, on obtenait 40 ms en HTTP et 119,8 ms en CoAP, en incluant le démarrage des outils. On passe à un script Python avec les clients initialisés. |
+| Connexion au broker | On vérifie l’adresse du broker et on autorise Mosquitto dans le coupe-feu du Mac. |
+| Analyse des captures | On sépare les publications, les ACK TCP, les retransmissions et les messages probables de maintien de connexion. |
+| Pics de latence | On conserve les deux séries de mesures et on signale que leur cause exacte n’est pas vérifiée. |
+| Énergie | Sans mesure électrique directe, on utilise un courant de référence et on explicite les limites. |
 
-### 4. Analyse des transmissions réseau
-
-Nous avons utilisé tcpdump sur l'interface Wi-Fi en0 pour capturer les échanges entre le Mac et l'ESP32.
-
-Nous avons distingué les paquets contenant les données utiles des paquets nécessaires à la gestion des connexions.
-
-Dans le cas de MQTT, les messages PINGREQ et PINGRESP ont été identifiés comme des messages de maintien de connexion et séparés des échanges liés à la demande de luminosité.
-
-### 5. Estimation de la consommation énergétique
-
-Nous ne disposons pas de mesures électriques directes de la consommation de l'ESP32.
-
-Nous avons donc utilisé une estimation simplifiée à partir de la tension, d'un courant de référence et du temps de réponse.
-
-Cette méthode permet d'obtenir un ordre de grandeur théorique, mais ne tient pas compte précisément des différents états matériels de la carte, des durées réelles de transmission et de réception, ni de la consommation entre les requêtes.
-
-## Organisation du code
+## Organisation du code et gestion des versions
 
 ```text
 device-firmware/
@@ -622,7 +465,9 @@ device-firmware/
     │   ├── mcp/
     │   └── agents/
     ├── tests/
-    │   └── compare_protocols.py
+    │   ├── compare_protocols.py
+    │   └── compare_http_coap.py
+    ├── images/
     ├── readme.md
     └── requirements.txt
 ```
@@ -632,48 +477,40 @@ device-firmware/
 - `sensors/luminosity/` : gestion du capteur de luminosité.
 - `ai/mcp/` : serveur MCP et programme de test.
 - `ai/agents/` : agent utilisant l'intelligence artificielle.
-- `tests/compare_protocols.py` : comparaison des temps de réponse.
+- `tests/compare_protocols.py` : comparaison historique des temps de réponse.
 - `requirements.txt` : dépendances Python.
 
-## Gestion des versions avec Git
+- `tests/compare_http_coap.py` : nouvelles mesures HTTP et CoAP uniquement.
+- `core/mqtt/MqttManage.cpp` : connexion, reconnexion et publication automatique sur variation dans la version modifiée pendant le TP.
 
-Les différentes étapes du projet sont identifiées par des tags Git.
+On a identifié les étapes initiales du projet par les tags suivants :
 
-| Tag | Partie correspondante |
+| Tag | Partie |
 |---|---|
-| http | Mise en place du LAN, HTTP, IA et MCP |
-| sensor | Implémentation du capteur de luminosité |
-| coap | Implémentation de CoAP et comparaison des performances |
-| mqtt | Implémentation de MQTT et comparaison finale |
-
-Afficher les tags :
+| `http` | LAN, HTTP, IA et MCP |
+| `sensor` | Capteur de luminosité |
+| `coap` | CoAP et comparaison |
+| `mqtt` | Première version MQTT et comparaison |
 
 ```bash
 git tag
-```
-
-Afficher l'historique des commits :
-
-```bash
 git log --oneline --decorate -15
 ```
 
-La documentation finale est disponible sur la branche `feature/core-services-sleep-wakeup`.
+La branche de travail est `feature/core-services-sleep-wakeup`. Le tag historique `mqtt` correspond à la première version sur demande. La version autonome et le script `compare_http_coap.py` ont été testés localement ; ils doivent être présents sur la branche de travail pour reproduire les essais récents. On conserve les anciens tags pour retracer les étapes du projet.
 
-## Conclusion générale
+## Conclusion
 
-Ce projet nous a permis de mettre en place un objet connecté à l'aide d'un ESP32-S3 et d'étudier plusieurs protocoles de communication utilisés dans le domaine de l'IoT.
+À travers ce TP, on comprend que le choix d'un protocole dépend de l'usage de l'objet connecté. HTTP est pratique pour les commandes directes et pour l'intégration de l'IA et de MCP. CoAP conserve un principe similaire de requête/réponse, mais réduit le nombre de paquets et la quantité de données transportées dans nos captures. Les temps de réponse varient selon les essais : on ne peut pas affirmer que CoAP est toujours plus rapide.
 
-Nous avons créé un réseau local, contrôlé une LED à distance, intégré une intelligence artificielle avec MCP et ajouté un capteur de luminosité.
+Avec MQTT, on change de logique : au lieu de demander la luminosité régulièrement, on laisse l'ESP32 surveiller le capteur et publier une mesure lorsqu'elle varie suffisamment. On évite ainsi les publications systématiques lorsque la lumière est stable. Les captures illustrent ce fonctionnement, même si leurs durées ne permettent pas une comparaison quantitative stricte entre les trois protocoles.
 
-Nous avons ensuite comparé les protocoles HTTP, CoAP et MQTT.
+Enfin, on comprend que limiter les transmissions peut avoir un intérêt énergétique. Notre estimation à courant constant reste théorique ; on ne peut pas quantifier l'économie réelle de MQTT autonome sans mesurer la consommation de la carte ou connaître précisément ses différents états matériels. Ce TP nous a donc permis de comprendre à la fois le fonctionnement des protocoles, les raisons de leur utilisation et l'importance de la méthode de mesure.
 
-HTTP est simple à utiliser, mais nécessite davantage de données et de paquets dans notre expérimentation.
+## Sources et dépôt
 
-CoAP est le protocole qui utilise le moins de paquets et transmet le moins de données.
+- README technique fourni par le binôme (configuration, historique des mesures et organisation du code).
+- [Documentation ESP32-S3 Espressif](https://documentation.espressif.com/esp32_s3_datasheet_en.pdf) : référence utilisée pour l’hypothèse de courant de 88 mA en réception Wi-Fi HT20, et non une mesure de la carte entière.
 
-MQTT obtient le meilleur temps moyen de réponse dans nos tests, avec une connexion persistante au broker. Cependant, cette connexion nécessite des échanges supplémentaires pour rester active.
-
-CoAP et MQTT présentent donc un intérêt pour les communications entre objets connectés, selon les besoins de l'application.
-
-Ce projet nous a également permis de comprendre l'importance du choix de la méthode de mesure, de l'analyse des transmissions réseau et de la prise en compte des limites expérimentales lors d'une comparaison de protocoles.
+- Captures du document de TP fourni (21 pages) et relevés de terminal associés.
+- [Dépôt GitHub — branche du projet](https://github.com/abir-benelhadj/device-firmware/tree/feature/core-services-sleep-wakeup).

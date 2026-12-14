@@ -1,70 +1,109 @@
+
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include "MqttManage.h"
 #include "../../sensors/luminosity/Luminosity.h"
 
-// MQTT utilise TCP comme protocole de transport
+// Client TCP et client MQTT
 WiFiClient mqttWifiClient;
 PubSubClient mqtt(mqttWifiClient);
 
-// Adresse IP du Mac qui héberge le broker Mosquitto
+// Adresse du broker Mosquitto
 const char* MQTT_SERVER = "192.168.4.2";
 
-// Mémorisation de la dernière tentative de connexion
+// Gestion des tentatives de connexion
 unsigned long lastAttempt = 0;
 
-// Fonction appelée lors de la réception d'un message MQTT
+// Gestion de la lecture automatique du capteur
+unsigned long lastMeasurement = 0;
+
+// Intervalle entre deux mesures : 1 seconde
+const unsigned long MEASUREMENT_INTERVAL = 200;
+
+// Seuil de variation de luminosité
+const int LUMINOSITY_THRESHOLD = 50;
+
+// Dernière valeur publiée
+int lastPublishedValue = -1;
+
+// Publication de la luminosité auprès du broker
+void publishLuminosity(int value) {
+
+    String response = "{\"luminosity\":" + String(value) + "}";
+
+    if (mqtt.publish("iot/luminosity", response.c_str(), true)) {
+
+        // Mémorisation de la valeur publiée
+        lastPublishedValue = value;
+
+        Serial.print("Luminosite publiee : ");
+        Serial.println(value);
+    }
+}
+
+// Réponse aux demandes manuelles de luminosité
 void mqttCallback(char* topic, byte* payload, unsigned int length) {
 
-    // Vérification du topic de la demande
     if (strcmp(topic, "iot/luminosity/request") == 0) {
 
-        // Lecture du capteur de luminosité
         int value = readLuminosity();
 
-        // Construction de la réponse au format JSON
-        String response = "{\"luminosity\":" + String(value) + "}";
-
-        // Publication de la valeur sur le topic de réponse
-        mqtt.publish("iot/luminosity", response.c_str());
+        publishLuminosity(value);
     }
 }
 
 // Configuration du client MQTT
 void setupMqttClient() {
 
-    // Adresse et port du broker
     mqtt.setServer(MQTT_SERVER, 1883);
 
-    // Fonction à appeler lors de la réception d'un message
     mqtt.setCallback(mqttCallback);
 
-    // Délai d'attente de lecture du socket : 1 seconde
     mqtt.setSocketTimeout(1);
 }
 
-// Gestion de la connexion MQTT
+// Gestion de la connexion et de la publication automatique
 void handleMqttClient() {
 
     // Vérification de la connexion au broker
     if (!mqtt.connected()) {
 
-        // Nouvelle tentative de connexion toutes les 5 secondes
+        // Tentative de reconnexion toutes les 5 secondes
         if (millis() - lastAttempt >= 5000) {
+
             lastAttempt = millis();
 
-            // Connexion de l'ESP32 au broker
             if (mqtt.connect("ESP32-IoT")) {
 
-                // Abonnement aux demandes de luminosité
+                // Conservation des demandes manuelles
                 mqtt.subscribe("iot/luminosity/request");
 
                 Serial.println("MQTT connecte");
+
+                // Publication de la valeur initiale
+                publishLuminosity(readLuminosity());
             }
         }
+
         return;
     }
 
-    // Traitement des messages et maintien de la connexion
+    // Traitement des messages MQTT
     mqtt.loop();
+
+    // Lecture du capteur toutes les secondes
+    if (millis() - lastMeasurement >= MEASUREMENT_INTERVAL) {
+
+        lastMeasurement = millis();
+
+        int currentValue = readLuminosity();
+
+        // Vérification de la variation de luminosité
+        if (lastPublishedValue == -1 ||
+            abs(currentValue - lastPublishedValue) >= LUMINOSITY_THRESHOLD) {
+
+            // Publication automatique de la nouvelle valeur
+            publishLuminosity(currentValue);
+        }
+    }
 }
