@@ -1,3 +1,14 @@
+# Comparaison des protocoles HTTP, CoAP et MQTT
+# Ce script correspond à la première version du projet,
+# dans laquelle les trois protocoles fonctionnent sur demande.
+#
+# Avec la nouvelle version autonome de MQTT, une publication
+# peut arriver sans requête préalable.
+# Ce script est donc conservé pour expliquer nos anciens résultats.
+#
+# Pour les nouvelles mesures HTTP et CoAP,
+# on utilise le script compare_http_coap.py.
+# Pour MQTT autonome, on analyse les transmissions avec tcpdump.
 import asyncio
 import time
 import threading

@@ -93,7 +93,7 @@ On branche la LED sur le GPIO 42 à travers une résistance de 220 Ω, avec la c
 GPIO 42 ── Résistance 220 Ω ── Anode LED | Cathode ── GND
 ```
 
-Ce schéma indique le branchement électrique de la LED (ce n'est pas une photographie de la maquette). On vérifie d’abord son état, puis on l’allume et on l’éteint à distance. Après chaque commande, on consulte son état avec GET.
+Ce schéma précise le branchement électrique de la LED. La photo de notre montage réel est présentée dans la partie 1 bis. On vérifie d’abord son état, puis on l’allume et on l’éteint à distance. Après chaque commande, on consulte son état avec GET.
 
 ![État initial de la LED : off et réponse HTTP 200 OK.](images/figure_02.png)
 
@@ -153,9 +153,13 @@ Ces commandes sont documentées dans le README, mais on ne dispose pas ici de ca
 
 Avec la LED, on a testé la commande d’un actionneur. On ajoute maintenant un capteur pour récupérer des informations sur l’environnement. On choisit une photorésistance (LDR). Sa résistance diminue quand la lumière augmente. On réalise un pont diviseur de tension : la LDR est reliée au 3,3 V et au GPIO 4, puis une résistance de 10 kΩ relie le GPIO 4 à GND. On lit la tension avec analogRead(4), qui fournit une valeur numérique de 0 à 4095, et non une mesure en lux.
 
-![Schéma de principe du branchement du capteur (p. 4).](images/figure_07.png)
+<p align="center">
+  <img src="images/maquette_reelle.jpeg" alt="Photo réelle du montage ESP32-S3 sur breadboard avec photorésistance, LED rouge et résistances" width="420">
+</p>
 
-*Figure 7 – Schéma de principe du branchement du capteur (p. 4).*
+*Figure 7 – Photo réelle de notre montage pendant le TP.*
+
+Sur cette photo, on retrouve la photorésistance et sa résistance en haut à gauche, la LED rouge et sa résistance en haut à droite, ainsi que l’ESP32-S3 au centre de la breadboard. On utilise le GPIO 4 pour lire le capteur et le GPIO 42 pour commander la LED. La carte est alimentée par USB. On présente ici le montage que l’on a réellement utilisé pour les tests.
 
 On ajoute la route `/api/luminosity` au serveur HTTP pour accéder à la mesure à distance. Le même capteur est utilisé avec les trois protocoles, afin de comparer la transmission de la même information plutôt que trois opérations différentes. On fait varier la lumière reçue par le capteur et on répète la requête pour observer les valeurs retournées.
 
@@ -289,9 +293,58 @@ Après la recommandation du professeur, on modifie MqttManage.cpp : l’ESP32 li
 
 On distingue bien les cinq lectures locales par seconde (aucune requête réseau nécessaire) des publications MQTT : si la variation reste inférieure au seuil, aucune nouvelle mesure n’est publiée. Le seuil de 50 unités est un choix de notre implémentation pour éviter de publier à chaque petite fluctuation ; ce ne sont pas 50 lux. La connexion MQTT reste active et peut générer des messages de maintien de connexion.
 
-![Schéma MQTT autonome sur variation de luminosité](images/schema_mqtt.png)
+### Architecture réseau MQTT
 
-*Schéma D – On mesure localement toutes les 200 ms. Après la publication initiale, on publie seulement si la variation par rapport à la dernière valeur publiée atteint le seuil de 50 unités, ou si une demande manuelle est reçue. Le broker distribue le message aux clients abonnés.*
+```mermaid
+flowchart LR
+    subgraph ESP["ESP32 — 192.168.4.1"]
+        LDR["Capteur LDR"] --> P["Client MQTT : PubSubClient"]
+    end
+    subgraph MAC["Mac — 192.168.4.2"]
+        B["Broker Mosquitto · TCP 1883"]
+        C["Client abonné · mosquitto_sub"]
+        C -->|"1. SUBSCRIBE : iot/luminosity"| B
+        B -->|"3. Transmission de la valeur"| C
+    end
+    P -->|"2. PUBLISH : iot/luminosity"| B
+    classDef esp fill:#dff5f3,stroke:#167c80,color:#15383b
+    classDef broker fill:#f0e9fb,stroke:#7552a3,color:#392958
+    classDef client fill:#e5effa,stroke:#3469a4,color:#183a64
+    class LDR,P esp
+    class B broker
+    class C client
+```
+
+*Schéma D – Architecture MQTT de notre TP.*
+
+On s’abonne une seule fois au topic de luminosité. L’ESP32 publie une valeur vers le broker, qui la transmet au client abonné. Le broker et le client abonné sont tous les deux sur le Mac. On n’a donc pas besoin de demander chaque nouvelle valeur au capteur.
+
+### Algorithme de publication autonome de l’ESP32
+
+```mermaid
+flowchart TD
+    A(["Connexion au broker"]) --> B["Lire le capteur et publier la valeur initiale"]
+    B --> C["Mémoriser la dernière valeur publiée avec succès"]
+    C --> D["Attendre la prochaine lecture : 200 ms"]
+    D --> E["Lire la luminosité actuelle"]
+    E --> F{"Différence absolue avec la dernière valeur publiée ≥ 50 ?"}
+    F -->|Oui| G["Publier la nouvelle valeur sur iot/luminosity"]
+    G --> H{"Publication réussie ?"}
+    H -->|Oui| C
+    H -->|Non| D
+    F -->|Non| I["Ne rien publier"]
+    I --> D
+    classDef step fill:#e3f3f5,stroke:#167c80,color:#15383b
+    classDef decision fill:#fff1d9,stroke:#b77924,color:#53350e
+    classDef publish fill:#e0f3e7,stroke:#2c8552,color:#16472c
+    class A,B,C,D,E,I step
+    class F,H decision
+    class G publish
+```
+
+*Schéma E – Boucle de mesure et de décision dans l’ESP32, en fonctionnement nominal après connexion et publication initiale réussie.*
+
+Par exemple, si la dernière valeur publiée est 250 et que la mesure suivante vaut 270, on ne transmet rien. Si une mesure atteint 310, la différence vaut 60 : on publie 310 et on prend cette valeur comme nouvelle référence après une publication réussie. On continue ensuite à lire le capteur. Les messages de maintien de connexion et la demande manuelle restent possibles, mais ils ne sont pas représentés dans cet algorithme simplifié.
 
 ```bash
 mosquitto -c src/core/mqtt/mosquitto.conf -v

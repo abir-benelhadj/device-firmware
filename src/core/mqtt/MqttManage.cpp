@@ -17,7 +17,7 @@ unsigned long lastAttempt = 0;
 // Gestion de la lecture automatique du capteur
 unsigned long lastMeasurement = 0;
 
-// Intervalle entre deux mesures : 1 seconde
+// Intervalle entre deux mesures : 200 ms
 const unsigned long MEASUREMENT_INTERVAL = 200;
 
 // Seuil de variation de luminosité
@@ -91,7 +91,7 @@ void handleMqttClient() {
     // Traitement des messages MQTT
     mqtt.loop();
 
-    // Lecture du capteur toutes les secondes
+    // Lecture du capteur toutes les 200 ms
     if (millis() - lastMeasurement >= MEASUREMENT_INTERVAL) {
 
         lastMeasurement = millis();
