@@ -110,8 +110,11 @@ Ce schéma précise le branchement électrique de la LED. La photo de notre mont
 Les réponses HTTP 200 OK et les états retournés confirment que les routes fonctionnent. On peut également gérer un état logique actif ou inactif avec les routes sleep et wakeup. Il ne s’agit pas d’une veille matérielle réelle. Les captures fournies ne montrent pas ce dernier test.
 
 ### IA générative et MCP
+MCP (Model Context Protocol) est un protocole qui standardise la communication entre une application d'intelligence artificielle et des outils ou des sources de données externes. Un serveur MCP expose des outils avec une description et des paramètres définis ; un client MCP peut les découvrir et les appeler. MCP fournit ainsi une interface commune pour relier une application IA à des fonctions concrètes.
 
-On souhaite commander la LED sans avoir à connaître les routes de l’API ni à écrire directement les requêtes HTTP. L’intérêt est de séparer la compréhension de la demande, réalisée par l’IA, de l’exécution réelle de la commande, réalisée par l’outil MCP. On utilise Ollama avec le modèle Qwen3:1.7b, un agent Python et un serveur MCP. Le serveur MCP contient un outil générique qui reçoit une méthode GET ou POST et une route, ce qui évite de créer un outil différent pour chaque action.
+Dans notre projet, MCP permet de relier l'agent IA aux commandes de l'ESP32. L'IA interprète la demande en langage naturel, puis le programme Python appelle un outil MCP qui transmet la requête HTTP à la carte. Cette séparation permet de faire évoluer l'interprétation des demandes et la communication avec l'ESP32 indépendamment. Le serveur centralise aussi l'envoi des requêtes, la vérification des méthodes et du préfixe des routes autorisés, ainsi que le retour des résultats. L'agent peut alors construire sa réponse à partir de l'état réellement renvoyé par la carte.
+
+On souhaite ainsi commander la LED sans avoir à connaître les routes de l'API ni à écrire directement les requêtes HTTP. On utilise Ollama avec le modèle Qwen3:1.7b, un agent Python et un serveur MCP. Le serveur expose un outil générique, `requete_esp32`, qui reçoit une méthode GET ou POST et une route, ce qui évite de créer un outil différent pour chaque action. Dans notre implémentation, le programme Python associe l'action choisie par l'IA à la méthode et à la route correspondantes, puis appelle cet outil via le client MCP.
 
 ![Schéma de la chaîne IA, MCP et HTTP](images/schema_mcp.png)
 
@@ -172,9 +175,11 @@ curl -i http://192.168.4.1/api/luminosity
 *Figure 8 – Plusieurs lectures de luminosité avec HTTP : les valeurs changent (p. 5).*
 
 ## 2. Passage au CoAP
+CoAP (Constrained Application Protocol) est un protocole de communication conçu pour les objets connectés disposant de ressources limitées en mémoire, en puissance de calcul ou en énergie. Comme HTTP, il repose sur un modèle de requête/réponse : un client accède à une ressource identifiée par une URI et peut utiliser des méthodes comme GET ou POST.
 
-HTTP permet déjà de récupérer la luminosité, mais on souhaite réduire les échanges nécessaires, car un objet connecté peut avoir des ressources limitées. On ajoute donc un serveur CoAP sur l’ESP32 avec la bibliothèque CoAP simple. CoAP utilise UDP sur le port 5683 dans notre projet, alors que HTTP utilise TCP. On conserve le même capteur et la même route pour comparer les échanges. CoAP utilise des messages compacts et, avec UDP, n’a pas besoin d’établir une connexion TCP avant la requête. Il peut néanmoins utiliser des confirmations et des retransmissions pour fiabiliser les échanges.
+Par rapport à HTTP sur TCP utilisé dans notre projet, CoAP présente plusieurs avantages pour un objet connecté. Son format binaire compact réduit la taille des messages et le volume de données à transmettre. En utilisant UDP, il évite également les échanges nécessaires à l'établissement d'une connexion TCP avant la requête. Cela peut réduire le trafic réseau et le temps d'activité radio, avec un intérêt potentiel pour la consommation d'énergie. CoAP peut néanmoins utiliser des messages confirmables et des retransmissions pour fiabiliser les échanges. Ces avantages ne garantissent pas un temps de réponse toujours plus court : les performances dépendent aussi des conditions du réseau et de l'implémentation.
 
+HTTP permet déjà de récupérer la luminosité, mais on souhaite réduire les échanges nécessaires, car un objet connecté peut avoir des ressources limitées. On ajoute donc un serveur CoAP sur l’ESP32 avec la bibliothèque CoAP simple. CoAP utilise UDP sur le port 5683 dans notre projet, alors que HTTP utilise TCP. On conserve le même capteur et la même route pour comparer les échanges.
 ![Schéma des échanges CoAP](images/schema_coap.png)
 
 *Schéma C – On envoie une demande CoAP sur UDP et on reçoit la réponse associée grâce au token. Le schéma représente l’échange de deux datagrammes observé pendant le TP ; CoAP peut aussi retransmettre des messages si nécessaire.*
@@ -276,7 +281,11 @@ Ces premiers résultats favorisaient CoAP, mais les nouvelles séries montrent q
 
 ## 3. Passage à MQTT : publication autonome
 
-Avec HTTP et CoAP, le Mac doit demander la mesure à chaque fois. Si la lumière ne varie pas, il reçoit souvent la même information. On étudie donc MQTT pour voir comment éviter ces requêtes répétées. On installe le broker Mosquitto sur le Mac (192.168.4.2, port 1883) et on utilise PubSubClient sur l’ESP32. Le broker reçoit les publications et les transmet aux clients abonnés.
+MQTT (Message Queuing Telemetry Transport) est un protocole de messagerie léger, adapté aux objets connectés. Il repose sur un modèle de publication/abonnement : un appareil publie un message sur un sujet appelé topic, et les clients abonnés à ce topic reçoivent le message par l'intermédiaire d'un serveur appelé broker(mosquitto). Contrairement aux échanges HTTP et CoAP sur demande utilisés dans notre projet, le client n'a donc pas besoin d'envoyer une requête pour chaque nouvelle mesure. Dans notre implémentation, MQTT utilise une connexion TCP persistante sur le port 1883.
+
+Dans notre projet, MQTT sert à transmettre automatiquement les variations de luminosité. L'ESP32 lit le capteur toutes les 200 ms et publie une nouvelle valeur sur le topic `iot/luminosity` lorsque la différence avec la dernière valeur publiée atteint au moins 50 unités. Le broker Mosquitto, installé sur le Mac à l'adresse 192.168.4.2, reçoit ces publications et les transmet aux clients abonnés. On utilise la bibliothèque PubSubClient sur l'ESP32. Une valeur initiale est publiée après la connexion au broker et une demande manuelle reste possible.
+
+L'intérêt de ce fonctionnement est d'éviter les requêtes répétées lorsque la luminosité varie peu. Les lectures du capteur restent locales à l'ESP32 ; seules les variations suffisantes déclenchent une publication automatique. Le broker permet aussi de distribuer une même mesure à plusieurs clients abonnés sans que l'ESP32 ait à gérer chacun d'eux directement. Grâce à l'option retain utilisée dans notre code, un nouveau client abonné reçoit immédiatement la dernière valeur conservée par le broker.
 
 Dans la première version, on utilisait MQTT en requête/réponse : le Mac publiait `get` sur `iot/luminosity/request` et l’ESP32 répondait sur `iot/luminosity`. On a mesuré les résultats historiques suivants avec `compare_protocols.py` (dix requêtes par protocole) :
 
